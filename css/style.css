@@ -12,6 +12,8 @@
    Evita position:fixed in basso, che nelle web app installate su iOS 26 lascia uno spazio vuoto. */
 html,body{margin:0;background:var(--bg);color:var(--text);height:100vh;overflow:hidden}
 body{font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none;overscroll-behavior:none;display:flex;flex-direction:column;position:relative}
+/* fascia scura dietro orologio e batteria: il contenuto che scorre non ci passa sotto in vista */
+body::before{content:"";position:absolute;top:0;left:0;right:0;height:var(--safe-t);background:var(--bg);z-index:15;pointer-events:none}
 #app{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;width:100%;box-sizing:border-box;padding:calc(var(--safe-t) + 10px) max(14px,calc((100% - 532px)/2)) 120px}
 h1{font-size:30px;font-weight:800;letter-spacing:-.5px;margin:4px 0 12px}
 h2{font-size:13px;font-weight:600;color:var(--muted);margin:18px 2px 8px;letter-spacing:.02em}

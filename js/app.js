@@ -157,7 +157,7 @@
     else if (ui.tab === 'altro') html = viewMore();
     app.innerHTML = html;
     renderNav();
-    if (ui.tab === 'altro') $('#scrinfo').textContent = 'Versione 3 · ' + screenInfo();
+    if (ui.tab === 'altro') $('#scrinfo').textContent = 'Versione 4 · ' + screenInfo();
     tick();
   }
 
@@ -372,7 +372,7 @@
       <div class="card small muted">Dati salvati solo su questo telefono${S.settings.persisted ? ' (archiviazione persistente attiva)' : ''}.<br>
       Foto esercizi: free-exercise-db (dichiarata di pubblico dominio). Mappa muscoli: body-highlighter, licenza MIT © 2020 GV79.<br>
       Indicazioni generiche: non sostituiscono il parere di medico o fisioterapista.</div>
-      <div class="tiny muted" id="scrinfo" style="margin:4px 2px">Versione 3</div>`;
+      <div class="tiny muted" id="scrinfo" style="margin:4px 2px">Versione 4</div>`;
   }
 
   // ---------- modali ----------
