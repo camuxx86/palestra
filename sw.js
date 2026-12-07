@@ -1,10 +1,10 @@
 // Service worker: app disponibile offline. Cambiare VERSION a ogni rilascio.
-const VERSION = 'palestra-v4';
+const VERSION = 'palestra-v5';
 const SHELL = ['./', './index.html', './css/style.css', './js/logic.js', './js/exercises.js', './js/bodymap.js', './js/drawings.js', './js/app.js', './manifest.webmanifest', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
 const IMG_CACHE = 'palestra-foto';
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== IMG_CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
