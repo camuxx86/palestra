@@ -25,6 +25,16 @@
 
   // ---------- utilità ----------
   const $ = s => document.querySelector(s);
+  const toTop = () => { $('#app').scrollTop = 0; };
+  // Misure dello schermo (per diagnosticare spazi vuoti su iOS).
+  function screenInfo() {
+    const p = document.createElement('div');
+    p.style.cssText = 'position:fixed;top:0;left:0;width:0;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);visibility:hidden';
+    document.body.appendChild(p);
+    const cs = getComputedStyle(p); const st = parseFloat(cs.paddingTop), sb = parseFloat(cs.paddingBottom); p.remove();
+    const vv = window.visualViewport ? Math.round(window.visualViewport.height) : '-';
+    return `schermo ${screen.width}×${screen.height} · finestra ${innerWidth}×${innerHeight} · vv ${vv} · body ${Math.round(document.body.getBoundingClientRect().height)} · nav ${Math.round($('#nav').getBoundingClientRect().bottom)} · safe ${st}/${sb} · ${standalone ? 'app' : 'browser'}`;
+  }
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const exById = id => (S.exercises || []).find(e => e.id === id) || X.LIBRARY.find(e => e.id === id) || { id, name: id, group: '', type: 'peso', p: [], s: [] };
   const allExercises = () => X.LIBRARY.concat(S.exercises || []);
@@ -147,6 +157,7 @@
     else if (ui.tab === 'altro') html = viewMore();
     app.innerHTML = html;
     renderNav();
+    if (ui.tab === 'altro') $('#scrinfo').textContent = 'Versione 3 · ' + screenInfo();
     tick();
   }
 
@@ -360,7 +371,8 @@
       <h2>INFO</h2>
       <div class="card small muted">Dati salvati solo su questo telefono${S.settings.persisted ? ' (archiviazione persistente attiva)' : ''}.<br>
       Foto esercizi: free-exercise-db (dichiarata di pubblico dominio). Mappa muscoli: body-highlighter, licenza MIT © 2020 GV79.<br>
-      Indicazioni generiche: non sostituiscono il parere di medico o fisioterapista.</div>`;
+      Indicazioni generiche: non sostituiscono il parere di medico o fisioterapista.</div>
+      <div class="tiny muted" id="scrinfo" style="margin:4px 2px">Versione 3</div>`;
   }
 
   // ---------- modali ----------
@@ -462,14 +474,14 @@
   function startWorkout(tplId) {
     const t = tplById(tplId);
     S.active = { id: L.uid(), templateId: t.id, name: t.name, start: Date.now(), timerEnd: null, timerTotal: 0, items: t.items.map(workoutItem) };
-    save(); ui.tab = 'oggi'; ui.watchHint = true; keepAwake(true); render(); window.scrollTo(0, 0);
+    save(); ui.tab = 'oggi'; ui.watchHint = true; keepAwake(true); render(); toTop();
   }
   function finishWorkout() {
     const a = S.active;
     const items = a.items.map(it => ({ exId: it.exId, sets: it.sets.filter(s => s.done).map(s => { const o = Object.assign({}, s); delete o.done; return o; }) })).filter(it => it.sets.length);
     if (!items.length) { if (!confirm('Nessuna serie confermata. Chiudo senza salvare?')) return; }
     else S.sessions.push({ id: a.id, templateId: a.templateId, name: a.name, start: a.start, end: Date.now(), items });
-    S.active = null; save(); keepAwake(false); ui.timerEndShown = 0; render(); window.scrollTo(0, 0);
+    S.active = null; save(); keepAwake(false); ui.timerEndShown = 0; render(); toTop();
     if (items.length) toast('Allenamento salvato');
   }
 
@@ -506,7 +518,7 @@
 
   // ---------- eventi ----------
   const A = {
-    tab: d => { ui.tab = d.tab; ui.tplId = null; ui.sessionId = null; render(); window.scrollTo(0, 0); },
+    tab: d => { ui.tab = d.tab; ui.tplId = null; ui.sessionId = null; render(); toTop(); },
     back: () => { ui.tplId = null; ui.sessionId = null; render(); },
     close: () => closeModal(),
     start: d => { if (S.active) { toast('Hai già un allenamento in corso'); return; } startWorkout(d.id); },
@@ -555,7 +567,7 @@
       S.exercises.push({ id: 'u-' + L.uid(), name, group: $('#nx-group').value, type: $('#nx-type').value, img: null, p: [], s: [] });
       save(); const p = ui.pick; ui.q = name; pickerModal(); ui.pick = p;
     },
-    openTpl: d => { ui.tplId = d.id; render(); window.scrollTo(0, 0); },
+    openTpl: d => { ui.tplId = d.id; render(); toTop(); },
     newTpl: () => {
       const name = prompt('Nome della scheda', 'Seduta ' + String.fromCharCode(65 + S.templates.length)); if (!name) return;
       const t = { id: L.uid(), name, days: [], items: [] }; S.templates.push(t); save(); ui.tab = 'schede'; ui.tplId = t.id; render();
@@ -577,7 +589,7 @@
       save(); closeModal(); render();
     },
     delItem: d => { tplById(ui.tplId).items.splice(+d.i, 1); save(); closeModal(); render(); },
-    openSession: d => { ui.sessionId = d.id; render(); window.scrollTo(0, 0); },
+    openSession: d => { ui.sessionId = d.id; render(); toTop(); },
     delSession: () => { if (confirm('Eliminare questo allenamento dallo storico?')) { S.sessions = S.sessions.filter(s => s.id !== ui.sessionId); ui.sessionId = null; save(); render(); } },
     export: () => exportData(),
     import: () => $('#importFile').click(),
