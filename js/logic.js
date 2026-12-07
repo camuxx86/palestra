@@ -160,6 +160,89 @@
     return { from: kg, to: Math.round((kg + step) * 100) / 100, step };
   }
 
+  // ---- #7 Tendenza e prossimo carico ----
+  // Confronta la media delle ultime sedute con quella delle precedenti (ultime n sedute).
+  // Variazione entro ±2% = stabile, per evitare frecce "nervose".
+  function trend(sessions, exId, type, n) {
+    const pts = progressSeries(sessions, exId, type).slice(-(n || 4));
+    if (pts.length < 2) return { dir: null, pct: 0, pts };
+    const half = Math.floor(pts.length / 2);
+    const avg = a => a.reduce((s, p) => s + p.v, 0) / a.length;
+    const old = avg(pts.slice(0, half)), rec = avg(pts.slice(half));
+    const pct = old ? (rec - old) / old * 100 : 0;
+    return { dir: pct > 2 ? 'up' : pct < -2 ? 'down' : 'flat', pct: Math.round(pct * 10) / 10, pts };
+  }
+
+  // Piano di carico unico: peso proposto per la prossima esecuzione, con il motivo.
+  // su = tutte le serie al massimo delle ripetizioni; giu = tutte sotto il minimo; uguale = resta.
+  function nextLoad(tplItem, lastSets, type) {
+    if (type !== 'peso') return null;
+    const step = tplItem.step || 2.5;
+    const withKg = (lastSets || []).filter(s => s.kg);
+    if (!withKg.length) return tplItem.kgMin != null ? { kg: tplItem.kgMin, reason: 'inizio', step } : null;
+    const h = progressionHint(tplItem, lastSets, type);
+    if (h) return { kg: h.to, from: h.from, reason: 'su', step };
+    const kg = Math.max(...withKg.map(s => s.kg));
+    if (tplItem.repsMin && withKg.every(s => (s.reps || 0) < tplItem.repsMin)) {
+      return { kg: Math.max(0, Math.round((kg - step) * 100) / 100), from: kg, reason: 'giu', step };
+    }
+    return { kg, from: kg, reason: 'uguale', step };
+  }
+
+  // ---- #1 Riscaldamento ----
+  // Serie di avvicinamento leggere: 2 per il primo esercizio con i pesi (50%×10, 70%×6),
+  // 1 per gli altri (60%×8). override: numero di serie dalla scheda (0, 1, 2) o undefined = automatico.
+  function warmupSets(workKg, isFirst, step, override) {
+    const n = override != null ? override : (isFirst ? 2 : 1);
+    if (!n || !workKg) return [];
+    const st = step || 2.5;
+    const plan = n >= 2 ? [[0.5, 10], [0.7, 6]] : [[0.6, 8]];
+    return plan.slice(0, n).map(([p, reps]) => ({ kg: Math.max(st, Math.floor(workKg * p / st) * st), reps, done: false }));
+  }
+
+  // ---- #3 / #5 Completamento, salto e gruppi ----
+  function itemComplete(it) {
+    return !!it.skipped || (!!it.sets && it.sets.length > 0 && it.sets.every(s => s.done));
+  }
+  // Indici [inizio, fine] della superserie/circuito che contiene l'esercizio i.
+  function groupBounds(items, i) {
+    let s = i, e = i;
+    while (s > 0 && items[s - 1].ssNext) s--;
+    while (e < items.length - 1 && items[e].ssNext) e++;
+    return [s, e];
+  }
+  function groupComplete(items, i) {
+    const [s, e] = groupBounds(items, i);
+    return items.slice(s, e + 1).every(itemComplete);
+  }
+  // Avanzamento: gli esercizi facoltativi contano solo se iniziati.
+  function workoutProgress(items) {
+    const counted = items.filter(it => !it.optional || it.skipped || (it.sets || []).some(s => s.done));
+    return {
+      done: counted.filter(it => !it.skipped && itemComplete(it)).length,
+      skipped: counted.filter(it => it.skipped).length,
+      total: counted.length
+    };
+  }
+
+  // ---- #4 Riordino ----
+  // Sposta l'esercizio "from" (con tutta la sua superserie) prima della posizione "to"
+  // (indice nell'array originale, 0..length). Non spezza mai un'altra superserie.
+  function moveBlock(items, from, to) {
+    const [s, e] = groupBounds(items, from);
+    if (to >= s && to <= e + 1) return items.slice();
+    // dentro un'altra superserie: verso l'alto si va prima del gruppo, verso il basso dopo
+    if (to > 0 && to < items.length && items[to - 1].ssNext) {
+      const [gs, ge] = groupBounds(items, to);
+      to = to < s ? gs : ge + 1;
+    }
+    if (to >= s && to <= e + 1) return items.slice();
+    const block = items.slice(s, e + 1);
+    const rest = items.filter((_, k) => k < s || k > e);
+    rest.splice(to > e ? to - block.length : to, 0, ...block);
+    return rest;
+  }
+
   // Seduta proposta: quella assegnata al giorno (0=dom..6=sab), altrimenti la prossima in settimana.
   function templateForDay(templates, day) {
     const withDays = (templates || []).filter(t => Array.isArray(t.days) && t.days.length);
@@ -275,6 +358,6 @@
     };
   }
 
-  const L = { SCHEMA_VERSION, uid, parseNum, fmtNum, e1rm, lastSetsFor, setScore, metricLabel, progressSeries, personalRecords, sessionVolume, rangeText, targetText, prefillSets, progressionHint, templateForDay, dayKey, mondayOf, templateKind, planWeek, emptyData, validateImport, buildExport };
+  const L = { SCHEMA_VERSION, uid, parseNum, fmtNum, e1rm, lastSetsFor, setScore, metricLabel, progressSeries, personalRecords, sessionVolume, rangeText, targetText, prefillSets, progressionHint, trend, nextLoad, warmupSets, itemComplete, groupBounds, groupComplete, workoutProgress, moveBlock, templateForDay, dayKey, mondayOf, templateKind, planWeek, emptyData, validateImport, buildExport };
   if (typeof module !== 'undefined' && module.exports) module.exports = L; else root.Logic = L;
 })(this);

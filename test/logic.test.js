@@ -49,6 +49,49 @@ const exp = L.buildExport({ exercises: [], templates: T, sessions: sess, skips: 
 assert.strictEqual(L.validateImport(JSON.parse(JSON.stringify(exp))).templates.length, 3);
 assert.throws(() => L.validateImport({ app: 'altro' }));
 
+// #7 tendenza: ultime 4 sedute, metà recente contro metà precedente, soglia ±2%.
+const ses = kgs => kgs.map((kg, i) => ({ start: i + 1, items: [{ exId: 'x', sets: [{ kg, reps: 10 }] }] }));
+assert.strictEqual(L.trend(ses([40]), 'x', 'peso').dir, null);
+assert.strictEqual(L.trend(ses([40, 40, 42.5, 45]), 'x', 'peso').dir, 'up');
+assert.strictEqual(L.trend(ses([45, 45, 42.5, 40]), 'x', 'peso').dir, 'down');
+assert.strictEqual(L.trend(ses([40, 40.5, 40, 40.5]), 'x', 'peso').dir, 'flat');
+assert.strictEqual(L.trend(ses([20, 20, 20, 40, 40, 40, 40]), 'x', 'peso').dir, 'flat'); // contano solo le ultime 4
+
+// #7 carico proposto
+const tpl = { sets: 3, setsMin: 3, repsMin: 10, repsMax: 12, kgMin: 30, step: 2.5 };
+assert.deepStrictEqual(L.nextLoad(tpl, [], 'peso'), { kg: 30, reason: 'inizio', step: 2.5 });
+assert.strictEqual(L.nextLoad(tpl, [{ kg: 40, reps: 12 }, { kg: 40, reps: 12 }, { kg: 40, reps: 12 }], 'peso').kg, 42.5);
+assert.strictEqual(L.nextLoad(tpl, [{ kg: 40, reps: 12 }, { kg: 40, reps: 11 }, { kg: 40, reps: 10 }], 'peso').reason, 'uguale');
+const g = L.nextLoad(tpl, [{ kg: 40, reps: 8 }, { kg: 40, reps: 7 }, { kg: 40, reps: 6 }], 'peso');
+assert.deepStrictEqual([g.kg, g.reason], [37.5, 'giu']);
+assert.strictEqual(L.nextLoad(tpl, [], 'corpo'), null);
+
+// #1 riscaldamento
+assert.deepStrictEqual(L.warmupSets(60, true, 2.5).map(w => [w.kg, w.reps]), [[30, 10], [40, 6]]);
+assert.deepStrictEqual(L.warmupSets(60, false, 2.5).map(w => [w.kg, w.reps]), [[35, 8]]);
+assert.deepStrictEqual(L.warmupSets(100, true, 5).map(w => w.kg), [50, 70]);
+assert.deepStrictEqual(L.warmupSets(60, true, 2.5, 0), []);
+assert.strictEqual(L.warmupSets(60, false, 2.5, 2).length, 2);
+assert.deepStrictEqual(L.warmupSets(null, true, 2.5), []);
+assert.strictEqual(L.warmupSets(4, false, 2).map(w => w.kg)[0], 2); // mai sotto un gradino
+
+// #3 / #5 completamento, gruppi, avanzamento
+const it = (done, extra) => Object.assign({ sets: done.map(d => ({ done: d })) }, extra);
+const W = [it([true, true]), it([true], { ssNext: true }), it([false]), it([false], { skipped: true }), it([false], { optional: true })];
+assert.ok(L.itemComplete(W[0]) && L.itemComplete(W[3]) && !L.itemComplete(W[2]));
+assert.deepStrictEqual(L.groupBounds(W, 2), [1, 2]);
+assert.ok(!L.groupComplete(W, 1)); // superserie finita solo quando lo sono entrambi
+assert.deepStrictEqual(L.workoutProgress(W), { done: 2, skipped: 1, total: 4 }); // facoltativo non iniziato non conta
+
+// #4 spostamento a blocchi (superserie insieme, mai spezzate)
+const ids = a => a.map(x => x.id).join('');
+const M = [{ id: 'a' }, { id: 'b', ssNext: true }, { id: 'c' }, { id: 'd' }, { id: 'e' }];
+assert.strictEqual(ids(L.moveBlock(M, 0, 5)), 'bcdea');
+assert.strictEqual(ids(L.moveBlock(M, 4, 0)), 'eabcd');
+assert.strictEqual(ids(L.moveBlock(M, 2, 0)), 'bcade'); // c trascina con sé b
+assert.strictEqual(ids(L.moveBlock(M, 3, 2)), 'adbce'); // non si inserisce dentro b+c
+assert.strictEqual(ids(L.moveBlock(M, 0, 1)), 'abcde'); // stessa posizione
+
 // File privato della scheda: si importa senza errori.
 const fs = require('fs'), path = require('path');
 const priv = path.join(__dirname, '..', '..', 'palestra-scheda-2026-11.json');

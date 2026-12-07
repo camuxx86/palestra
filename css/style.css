@@ -52,7 +52,7 @@ button{cursor:pointer}
 .ex.ss{border-left:4px solid var(--warn)}
 .ex.opt{opacity:.85}
 .ex .name{font-weight:700;font-size:17px;background:none;border:0;padding:0;text-align:left}
-.ex .name::after{content:" ⓘ";color:var(--muted);font-weight:400;font-size:14px}
+.ex .name::after{content:"\00a0ⓘ";color:var(--muted);font-weight:400;font-size:14px}
 .set{display:grid;grid-template-columns:24px 1fr 1fr 52px;gap:6px;align-items:center;margin:7px 0}
 .set.one{grid-template-columns:24px 1fr 52px}
 .set.w{grid-template-columns:20px 1.7fr 1fr 48px}
@@ -70,7 +70,38 @@ button{cursor:pointer}
 .chk{height:48px;border-radius:11px;border:0;background:var(--card2);color:var(--muted);font-size:22px;font-weight:800}
 .set.done .fld input{color:var(--muted)}
 .set.done .chk{background:var(--ok);color:#06210f}
-.setbar{display:flex;justify-content:center;gap:18px;padding:2px 0 4px}
+.setbar{display:flex;justify-content:center;gap:14px;padding:2px 0 4px;flex-wrap:wrap}
+/* #1 riscaldamento */
+.set.wu .wut{grid-column:2/4;color:var(--muted);font-size:15px;font-weight:600;padding-left:6px}
+.set.wu .chk{height:38px;font-size:18px}
+.set.wu.done .wut{text-decoration:line-through}
+/* #3 esercizio finito / in corso, #5 saltato */
+.ex{border:1px solid transparent;transition:background .2s,border-color .2s}
+.ex.cur{border-color:#3b4a12;background:#1b1f15}
+.ex.complete{background:#10251a;border-color:#1f5a37}
+.ex.complete .name{color:var(--ok)}
+.ex.complete .set .chk{background:#1f5a37;color:#bff5d4}
+.okmark{color:var(--ok)}
+.ex.skipped{opacity:.55;background:#141518}
+.ex.skipped .name{text-decoration:line-through}
+.ex.ss.complete{border-left:4px solid var(--ok)}
+.pbar{height:5px;background:var(--card2);border-radius:3px;overflow:hidden;margin:0 2px 12px}
+.pbar i{display:block;height:100%;background:var(--ok);transition:width .3s}
+/* #4 trascinamento */
+.grip{color:var(--muted);font-size:22px;line-height:1;padding:6px 2px 6px 10px;touch-action:none;cursor:grab;flex-shrink:0}
+.ex,.ex *{-webkit-touch-callout:none}
+.ex.dragging{position:relative;z-index:5;box-shadow:0 12px 30px rgba(0,0,0,.6);border-color:var(--accent);transition:none}
+.ex.drop-before{box-shadow:0 -3px 0 0 var(--accent)}
+.ex.drop-after{box-shadow:0 3px 0 0 var(--accent)}
+/* #7 tendenza e carico */
+.meta{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.trend{display:inline-flex;align-items:center;gap:3px;font-size:12px;font-weight:700;white-space:nowrap}
+.trend b{font-size:15px}
+.spark{display:block}
+.hint.warn{background:#2a200d;border-color:#5a4212;color:var(--warn)}
+.hint.row .link{white-space:nowrap;flex-shrink:0}
+.trow{padding:7px 0;border-bottom:1px solid var(--line)}
+.trow:last-of-type{border-bottom:0}
 
 /* timer */
 #timer{position:absolute;left:10px;right:10px;bottom:calc(var(--nav-h) + 8px);max-width:540px;margin:0 auto;background:#22261b;border:1px solid #3b4a12;border-radius:20px;padding:10px 12px;display:flex;align-items:center;gap:10px;z-index:20;box-shadow:0 10px 30px rgba(0,0,0,.5)}
@@ -78,8 +109,16 @@ button{cursor:pointer}
 #timer .t{font-size:44px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--accent);letter-spacing:-1px;line-height:1}
 #timer .bar{height:5px;background:#333;border-radius:3px;overflow:hidden;margin-top:8px}
 #timer .bar i{display:block;height:100%;background:var(--accent)}
-#timer.end{background:#123322;border-color:var(--ok)}
+#timer .t{font-size:52px}
+#timer.soon{border-color:var(--warn)}
+#timer.soon .t{color:var(--warn)}
+#timer.end{background:#123322;border:2px solid var(--ok);animation:pulse 1.2s ease-in-out infinite}
 #timer.end .t{color:var(--ok)}
+@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(61,220,132,.25),0 10px 30px rgba(0,0,0,.5)}}
+/* lampo a tutto schermo a fine recupero */
+#flash{position:absolute;inset:0;pointer-events:none;z-index:25;background:var(--ok);opacity:0}
+#flash.on{animation:fl 1.4s ease-out}
+@keyframes fl{0%{opacity:.6}100%{opacity:0}}
 
 /* nav */
 #nav{flex-shrink:0;background:rgba(14,15,17,.96);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:5px 0 var(--navpad);z-index:10}
@@ -97,10 +136,10 @@ button{cursor:pointer}
 .chips{display:flex;gap:6px;overflow-x:auto;margin-bottom:10px;padding-bottom:2px}
 .chip{font-size:14px;padding:7px 12px;border-radius:99px;background:var(--card2);border:0;white-space:nowrap}
 .chip.on{background:var(--accent);color:var(--accent-ink);font-weight:700}
-.form{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
 .form label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
 .form label.full{grid-column:1/-1}
-.form input,.form select,.form textarea{background:var(--card2);border:0;border-radius:10px;padding:11px;font-size:16px;color:var(--text);-webkit-user-select:text;user-select:text}
+.form input,.form select,.form textarea{min-width:0;width:100%;background:var(--card2);border:0;border-radius:10px;padding:11px;font-size:16px;color:var(--text);-webkit-user-select:text;user-select:text}
 .form .check{flex-direction:row;align-items:center;gap:8px;font-size:15px;color:var(--text)}
 .form .check input{width:22px;height:22px}
 .days{display:flex;gap:6px;margin:4px 0 10px}
@@ -130,6 +169,11 @@ select.big{width:100%;background:var(--card2);border:0;border-radius:12px;paddin
 .kpi span{font-size:11px;color:var(--muted)}
 .chart{width:100%;display:block}
 
-#toast{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--nav-h) + 110px);background:#2c3036;color:var(--text);padding:10px 16px;border-radius:12px;z-index:40;font-size:14px;max-width:90%;text-align:center}
+#toast{pointer-events:none;position:absolute;left:50%;transform:translateX(-50%);bottom:calc(var(--nav-h) + 110px);background:#2c3036;color:var(--text);padding:10px 16px;border-radius:12px;z-index:40;font-size:14px;max-width:90%;text-align:center}
 #toast[hidden]{display:none}
 .empty{text-align:center;color:var(--muted);padding:30px 10px}
+/* intestazione esercizio: nome a sinistra, tendenza e maniglia a destra; il resto va sotto */
+.exhead{display:flex;align-items:center;gap:8px}
+.exhead .name{flex:1;min-width:0}
+.exhead .trend{flex-shrink:0}
+.tags{margin:3px 0 1px}

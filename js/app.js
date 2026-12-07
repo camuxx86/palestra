@@ -11,11 +11,11 @@
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const d = JSON.parse(raw);
-        return Object.assign(L.emptyData(), d, { settings: Object.assign(L.emptyData().settings, { sound: true, watchReminder: true }, d.settings || {}) });
+        return Object.assign(L.emptyData(), d, { settings: Object.assign(L.emptyData().settings, { sound: true, watchReminder: true, warmup: true }, d.settings || {}) });
       }
     } catch (e) { /* dati illeggibili: si riparte vuoti */ }
     const d = L.emptyData();
-    d.settings.sound = true; d.settings.watchReminder = true;
+    d.settings.sound = true; d.settings.watchReminder = true; d.settings.warmup = true;
     return d;
   }
   let S = load();
@@ -60,12 +60,14 @@
   document.addEventListener('pointerdown', unlockAudio, { passive: true });
   document.addEventListener('touchend', unlockAudio, { passive: true });
   document.addEventListener('click', unlockAudio, true);
-  function beep() {
+  // kind 'pre' = un tono basso (mancano 10 s); altrimenti tre toni (recupero finito).
+  function beep(kind) {
+    if (navigator.vibrate) try { navigator.vibrate(kind === 'pre' ? 120 : [250, 120, 250]); } catch (e) { /* niente vibrazione */ }
     if (!S.settings.sound || !actx) return;
     const now = actx.currentTime;
-    [0, 0.25, 0.5].forEach((d, i) => {
+    (kind === 'pre' ? [0] : [0, 0.25, 0.5]).forEach((d, i) => {
       const o = actx.createOscillator(), g = actx.createGain();
-      o.frequency.value = i === 2 ? 1320 : 880;
+      o.frequency.value = kind === 'pre' ? 660 : i === 2 ? 1320 : 880;
       g.gain.setValueAtTime(0.0001, now + d);
       g.gain.exponentialRampToValueAtTime(0.4, now + d + 0.02);
       g.gain.exponentialRampToValueAtTime(0.0001, now + d + 0.2);
@@ -87,27 +89,45 @@
 
   // ---------- timer di recupero (basato sull'orario di fine) ----------
   function startRest(sec) {
-    if (!S.active || !sec) return;
-    S.active.timerEnd = Date.now() + sec * 1000; S.active.timerTotal = sec; save(); tick();
+    if (!S.active) return;
+    S.active.timerOver = null;
+    if (!sec) { S.active.timerEnd = null; save(); tick(); return; }
+    S.active.timerEnd = Date.now() + sec * 1000; S.active.timerTotal = sec; S.active.pre = false; save(); tick();
   }
+  function stopRest() { if (!S.active) return; S.active.timerEnd = null; S.active.timerOver = null; save(); tick(); }
+  // Lampo a tutto schermo (si vede anche con l'iPhone in silenzioso).
+  function flash() {
+    let f = $('#flash');
+    if (!f) { f = document.createElement('div'); f.id = 'flash'; document.body.appendChild(f); }
+    f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+  }
+  // A fine recupero il timer NON sparisce: resta verde con il tempo in più (+0:12)
+  // finché tocchi OK o confermi la serie successiva. Avvisi a 0, +15 e +30 s; si chiude da solo dopo 3 min.
+  const OVER_MARKS = [0, 15, 30], OVER_MAX = 180;
   // Il markup del timer si costruisce una volta sola: a ogni tick si aggiornano solo
   // orologio e barra, così i pulsanti −15/+15/Salta non spariscono durante il tocco.
   let timerMode = null;
   function tick() {
     const el = $('#timer');
     const a = S.active;
-    if (!a || !a.timerEnd) {
-      if (ui.timerEndShown && Date.now() - ui.timerEndShown < 2500) return;
-      el.hidden = true; timerMode = null; return;
-    }
-    const left = (a.timerEnd - Date.now()) / 1000;
-    if (left <= 0) {
-      a.timerEnd = null; save(); beep();
-      ui.timerEndShown = Date.now();
-      el.className = 'end'; el.hidden = false; timerMode = 'end';
-      el.innerHTML = '<div class="t">0:00</div><div class="grow"><b>Recupero finito</b><div class="small muted">Vai con la prossima serie</div></div>';
+    if (!a || (!a.timerEnd && !a.timerOver)) { el.hidden = true; timerMode = null; return; }
+    const now = Date.now();
+    if (a.timerEnd && a.timerEnd <= now) { a.timerOver = a.timerEnd; a.timerEnd = null; a.beeps = 0; save(); }
+    if (!a.timerEnd) {
+      const over = (now - a.timerOver) / 1000;
+      if (over > OVER_MAX) { a.timerOver = null; save(); el.hidden = true; timerMode = null; return; }
+      const due = OVER_MARKS.filter(m => over >= m).length;
+      if (due > (a.beeps || 0)) { a.beeps = due; save(); beep(); flash(); }
+      if (timerMode !== 'end') {
+        el.className = 'end'; el.hidden = false; timerMode = 'end';
+        el.innerHTML = `<div><div class="small">Recupero finito</div><div class="t"></div></div>
+          <div class="grow"><b>Vai con la prossima serie</b></div><button class="btn sm" data-act="rest" data-d="ok">OK</button>`;
+      }
+      el.querySelector('.t').textContent = '+' + fmtClock(over);
       return;
     }
+    const left = (a.timerEnd - now) / 1000;
+    if (left <= 10 && !a.pre && a.timerTotal > 20) { a.pre = true; save(); beep('pre'); }
     if (timerMode !== 'run') {
       el.className = ''; el.hidden = false; timerMode = 'run';
       el.innerHTML = `<div><div class="small muted">Recupero</div><div class="t"></div></div>
@@ -120,6 +140,7 @@
     const pct = Math.max(0, Math.min(100, 100 - left / a.timerTotal * 100));
     el.querySelector('.t').textContent = fmtClock(left);
     el.querySelector('.bar i').style.width = pct + '%';
+    el.classList.toggle('soon', left <= 10);
   }
   setInterval(tick, 250);
 
@@ -157,7 +178,7 @@
     else if (ui.tab === 'altro') html = viewMore();
     app.innerHTML = html;
     renderNav();
-    if (ui.tab === 'altro') $('#scrinfo').textContent = 'Versione 5 · ' + screenInfo();
+    if (ui.tab === 'altro') $('#scrinfo').textContent = 'Versione 6 · ' + screenInfo();
     tick();
   }
 
@@ -236,23 +257,78 @@
     return [['min', 'min'], ['km', 'km']];
   }
 
+  // ---------- #7 tendenza: mini grafico + freccia ----------
+  const TREND = { up: ['↑', 'var(--ok)', 'in crescita'], flat: ['→', 'var(--muted)', 'stabile'], down: ['↓', 'var(--warn)', 'in calo'] };
+  function spark(pts, w, h) {
+    w = w || 56; h = h || 18;
+    if (pts.length < 2) return '';
+    const vs = pts.map(p => p.v), min = Math.min(...vs), span = (Math.max(...vs) - min) || 1;
+    const xy = pts.map((p, i) => [2 + i * (w - 4) / (pts.length - 1), h - 3 - (p.v - min) / span * (h - 6)]);
+    const lst = xy[xy.length - 1];
+    return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" points="${xy.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ')}"/><circle cx="${lst[0].toFixed(1)}" cy="${lst[1].toFixed(1)}" r="2.3" fill="currentColor"/></svg>`;
+  }
+  function trendBadge(exId, type) {
+    const tr = L.trend(S.sessions, exId, type);
+    if (!tr.dir) return '';
+    const [arrow, color, label] = TREND[tr.dir];
+    const pct = tr.dir === 'flat' ? '' : (tr.pct > 0 ? '+' : '') + L.fmtNum(tr.pct) + '%';
+    return `<span class="trend" style="color:${color}" title="${label}" data-dir="${tr.dir}">${spark(L.progressSeries(S.sessions, exId, type).slice(-6))}<b>${arrow}</b>${pct}</span>`;
+  }
+  // Riga unica del carico: cosa fare oggi e perché (sostituisce il vecchio suggerimento).
+  function loadLine(it, i) {
+    const n = it.next; if (!n) return '';
+    const kg = L.fmtNum(n.kg), from = L.fmtNum(n.from);
+    const back = it.nextOff
+      ? `<button class="link small" data-act="setKg" data-i="${i}" data-kg="${n.kg}">Usa ${kg} kg</button>`
+      : `<button class="link small" data-act="setKg" data-i="${i}" data-kg="${n.from}">Resta a ${from}</button>`;
+    if (n.reason === 'su') return `<div class="hint row load" data-load="su"><span>↑ Oggi <b>${kg} kg</b> (+${L.fmtNum(n.step)}): l'ultima volta hai chiuso tutte le serie a ${from} kg</span>${back}</div>`;
+    if (n.reason === 'giu') return `<div class="hint warn row load" data-load="giu"><span>↓ Oggi <b>${kg} kg</b>: l'ultima volta a ${from} kg eri sotto le ${it.repsMin} rip.</span>${back}</div>`;
+    if (n.reason === 'inizio') return `<div class="small muted load" data-load="inizio">Si parte da ${kg} kg (minimo della scheda)</div>`;
+    return it.repsMax ? `<div class="small muted load" data-load="uguale">Carico: resta a ${kg} kg finché chiudi tutte le serie a ${it.repsMax} rip., poi +${L.fmtNum(n.step)} kg</div>` : '';
+  }
+
   function viewWorkout() {
     const a = S.active;
+    const pr = L.workoutProgress(a.items);
+    const watch = a.watch === 'si' ? '<span class="pill acc">⌚ Watch avviato</span>'
+      : S.settings.watchReminder ? '<button class="pill warn" style="border:0" data-act="watchSheet">⌚ Watch?</button>' : '';
     let h = `<div class="row"><span class="muted small">${esc(a.name)} · iniziato ${new Date(a.start).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</span>
-      <button class="link" data-act="finish">Termina</button></div>`;
-    if (ui.watchHint && S.settings.watchReminder) h += `<div class="banner row"><span>⌚ Avvia "Forza tradizionale" sul Watch</span><button class="link" data-act="hideWatch">OK</button></div>`;
+      <button class="link" data-act="finish">Termina</button></div>
+      <div class="row" style="margin:2px 2px 6px"><span class="small" id="wprog"><b>${pr.done}</b>/${pr.total} esercizi fatti${pr.skipped ? ' · ' + pr.skipped + ' saltati' : ''}</span>${watch}</div>
+      <div class="pbar"><i style="width:${pr.total ? Math.round((pr.done + pr.skipped) / pr.total * 100) : 0}%"></i></div>`;
     const t = tplById(a.templateId);
     if (t && t.note) h += `<div class="small muted" style="margin:4px 2px 10px">${esc(t.note)}</div>`;
+    // Esercizio (o superserie) su cui sei adesso: il primo non finito e non saltato.
+    let cs = -1, ce = -1;
+    const ci = a.items.findIndex((it, i) => !it.skipped && !it.optional && !L.groupComplete(a.items, i));
+    if (ci >= 0) [cs, ce] = L.groupBounds(a.items, ci);
+    // 2 serie di riscaldamento al primo esercizio con i pesi nell'ordine attuale (segue Rimanda e trascinamento)
+    const firstPeso = a.items.findIndex(it => !it.skipped && !it.optional && exById(it.exId).type === 'peso');
     a.items.forEach((it, i) => {
       const ex = exById(it.exId);
       const inSS = it.ssNext || (i > 0 && a.items[i - 1].ssNext);
       const flds = setFields(ex.type);
-      h += `<div class="ex ${inSS ? 'ss' : ''} ${it.optional ? 'opt' : ''}">
-        <div class="row"><button class="name" data-act="exinfo" data-id="${ex.id}" data-i="${i}">${esc(ex.name)}</button>
-        <span class="small muted">${it.rest ? 'rec. ' + fmtClock(it.rest) : ''}${it.ssNext ? ' <span class="pill warn">→ superserie</span>' : ''}${it.optional ? ' <span class="pill">facoltativo</span>' : ''}</span></div>
-        <div class="small muted">Obiettivo ${esc(L.targetText(Object.assign({}, it, { sets: it.tsets }), ex.type))}</div>
+      const complete = !it.skipped && L.itemComplete(it) && L.groupComplete(a.items, i);
+      const cls = ['ex', inSS ? 'ss' : '', it.optional ? 'opt' : '', complete ? 'complete' : '', it.skipped ? 'skipped' : '', i >= cs && i <= ce ? 'cur' : ''].filter(Boolean).join(' ');
+      h += `<div class="${cls}" data-drag="w" data-i="${i}">
+        <div class="exhead"><button class="name" data-act="exinfo" data-id="${ex.id}" data-i="${i}">${complete ? '<span class="okmark">✓</span> ' : ''}${esc(ex.name)}</button>
+        ${it.skipped ? '' : trendBadge(ex.id, ex.type)}<span class="grip" aria-label="Trascina per spostare">≡</span></div>`;
+      if (it.skipped) {
+        h += `<div class="row small muted"><span>Saltato: non verrà salvato</span><button class="link small" data-act="unskipEx" data-i="${i}">Riprendi</button></div></div>`;
+        return;
+      }
+      const tags = (it.ssNext ? '<span class="pill warn">→ superserie</span> ' : '') + (it.optional ? '<span class="pill">facoltativo</span> ' : '');
+      h += `${tags ? `<div class="tags">${tags}</div>` : ''}<div class="small muted">Obiettivo ${esc(L.targetText(Object.assign({}, it, { sets: it.tsets }), ex.type))}${it.rest ? ' · rec. ' + fmtClock(it.rest) : ''}</div>
         ${it.lastText ? `<div class="small muted">Ultima volta: ${esc(it.lastText)}</div>` : ''}
-        ${it.hint ? `<div class="hint">↑ L'ultima volta hai chiuso tutte le serie a ${L.fmtNum(it.hint.from)} kg: puoi salire a ${L.fmtNum(it.hint.to)} kg</div>` : ''}`;
+        ${loadLine(it, i)}`;
+      // #1 riscaldamento: righe leggere prima delle serie, non salvate nello storico.
+      if (ex.type === 'peso') {
+        const wkg = (it.sets.find(s => s.kg) || {}).kg;
+        L.warmupSets(wkg, i === firstPeso, it.step, it.wuN).forEach((w, k) => {
+          const dn = (it.wuDone || [])[k];
+          h += `<div class="set w wu ${dn ? 'done' : ''}"><span class="n">R${k + 1}</span><div class="wut">${L.fmtNum(w.kg)} kg × ${w.reps} <span class="tiny muted">riscaldamento</span></div><button class="chk" data-act="wuDone" data-i="${i}" data-k="${k}">${dn ? '✓' : '○'}</button></div>`;
+        });
+      }
       it.sets.forEach((s, j) => {
         h += `<div class="set ${flds.length === 1 ? 'one' : ''} ${ex.type === 'peso' ? 'w' : ''} ${s.done ? 'done' : ''}"><span class="n">${j + 1}</span>` +
           flds.map(([f, u]) => f === 'kg'
@@ -261,7 +337,9 @@
             : `<div class="fld"><input inputmode="decimal" enterkeyhint="done" data-in="${i}.${j}.${f}" value="${esc(L.fmtNum(s[f]))}"><span>${u}</span></div>`).join('') +
           `<button class="chk" data-act="done" data-i="${i}" data-j="${j}">${s.done ? '✓' : '○'}</button></div>`;
       });
-      h += `<div class="setbar"><button class="link small" data-act="addSet" data-i="${i}">+ serie</button>${it.sets.length > 1 ? `<button class="link small muted" style="color:var(--muted)" data-act="delSet" data-i="${i}">− serie</button>` : ''}</div></div>`;
+      const lastGroup = L.groupBounds(a.items, i)[1] === a.items.length - 1;
+      h += `<div class="setbar"><button class="link small" data-act="addSet" data-i="${i}">+ serie</button>${it.sets.length > 1 ? `<button class="link small" style="color:var(--muted)" data-act="delSet" data-i="${i}">− serie</button>` : ''}
+        ${complete ? '' : `${lastGroup ? '' : `<button class="link small" style="color:var(--muted)" data-act="laterEx" data-i="${i}">Rimanda</button>`}<button class="link small" style="color:var(--warn)" data-act="skipEx" data-i="${i}">Salta</button>`}</div></div>`;
     });
     h += `<button class="btn ghost block" data-act="pickForWorkout">+ Aggiungi esercizio</button>
       <button class="btn block" data-act="finish" style="margin-top:14px">Termina e salva</button>
@@ -289,12 +367,14 @@
       <div class="small muted">Giorni</div>
       <div class="days">${order.map((d, k) => `<button class="${(t.days || []).includes(d) ? 'on' : ''}" data-act="toggleDay" data-d="${d}">${WEEK_LETTERS[k]}</button>`).join('')}</div>`;
     if (t.note) h += `<div class="small muted" style="margin-bottom:10px">${esc(t.note)}</div>`;
+    if (t.items.length > 1) h += '<div class="tiny muted" style="margin:0 2px 8px">Per spostare un esercizio tienilo premuto (o trascina da ≡). Le superserie si spostano insieme.</div>';
+    const wuTxt = { 0: ' · senza riscaldamento', 1: ' · 1 serie di riscaldamento', 2: ' · 2 serie di riscaldamento' };
     t.items.forEach((it, i) => {
       const ex = exById(it.exId);
-      h += `<div class="ex ${it.ssNext || (i > 0 && t.items[i - 1].ssNext) ? 'ss' : ''}"><div class="row">
+      h += `<div class="ex ${it.ssNext || (i > 0 && t.items[i - 1].ssNext) ? 'ss' : ''}" data-drag="t" data-i="${i}"><div class="row">
         <div class="grow tap" data-act="editItem" data-i="${i}"><b>${esc(ex.name)}</b>
-        <div class="small muted">${X.TYPES[ex.type]} · ${esc(L.targetText(it, ex.type))}${it.rest ? ' · rec. ' + fmtClock(it.rest) : ''}${it.ssNext ? ' · <span style="color:var(--warn)">superserie ↓</span>' : ''}${it.optional ? ' · facoltativo' : ''}</div></div>
-        <div style="display:flex;gap:2px"><button class="btn ghost sm" data-act="moveItem" data-i="${i}" data-d="-1">↑</button><button class="btn ghost sm" data-act="moveItem" data-i="${i}" data-d="1">↓</button></div></div></div>`;
+        <div class="small muted">${X.TYPES[ex.type]} · ${esc(L.targetText(it, ex.type))}${it.rest ? ' · rec. ' + fmtClock(it.rest) : ''}${it.ssNext ? ' · <span style="color:var(--warn)">superserie ↓</span>' : ''}${it.optional ? ' · facoltativo' : ''}${ex.type === 'peso' && it.warmup != null ? wuTxt[it.warmup] || '' : ''}</div></div>
+        <span class="grip" aria-label="Trascina per spostare">≡</span></div></div>`;
     });
     h += `<button class="btn ghost block" data-act="pickForTpl">+ Aggiungi esercizio</button>
       <button class="btn danger block" data-act="delTpl" style="margin-top:22px">Elimina scheda</button>`;
@@ -317,6 +397,13 @@
     else if (ex.type === 'tempo') k.push([pr.sec, 'secondi max']);
     else { k.push([pr.min, 'minuti max']); k.push([pr.km, 'km max']); }
     h += '<div class="kpis">' + k.map(([r, l]) => `<div class="kpi"><b>${r ? L.fmtNum(r.v) : '—'}</b><span>${l}</span></div>`).join('') + '</div>';
+    // #7 tendenze di tutti gli esercizi: ultime 4 sedute contro le precedenti
+    const rows = used.map(id => { const e = exById(id); return { e, tr: L.trend(S.sessions, id, e.type) }; }).filter(r => r.tr.dir);
+    if (rows.length) {
+      h += '<h2>TENDENZA (ULTIME 4 SEDUTE)</h2><div class="card">' + rows.map(r =>
+        `<div class="row trow tap" data-act="progSel" data-id="${r.e.id}"><span class="grow">${esc(r.e.name)}</span>${trendBadge(r.e.id, r.e.type)}</div>`).join('') +
+        '<div class="tiny muted" style="margin-top:6px">↑ in crescita · → stabile (±2%) · ↓ in calo. Peso: massimale stimato della seduta.</div></div>';
+    }
     h += '<h2>STORICO ALLENAMENTI</h2>';
     for (const s of S.sessions.slice().sort((a, b) => b.start - a.start).slice(0, 60)) {
       const vol = L.sessionVolume(s);
@@ -354,6 +441,7 @@
       const f = setFields(ex.type);
       h += `<div class="card"><b>${esc(ex.name)}</b><div class="small muted">${it.sets.map(st => f.map(([k, u]) => L.fmtNum(st[k]) + ' ' + u).join(' × ')).join(' · ')}</div></div>`;
     }
+    if (s.skipped && s.skipped.length) h += `<div class="card small muted">Saltati: ${s.skipped.map(id => esc(exById(id).name)).join(', ')}</div>`;
     h += '<button class="btn danger block" data-act="delSession">Elimina allenamento</button>';
     return h;
   }
@@ -369,13 +457,15 @@
       <h2>IMPOSTAZIONI</h2>
       <div class="card row"><span>Recupero predefinito</span><span><button class="btn ghost sm" data-act="defRest" data-d="-15">−</button> <b>${fmtClock(S.settings.defaultRest)}</b> <button class="btn ghost sm" data-act="defRest" data-d="15">+</button></span></div>
       <div class="card row tap" data-act="toggleSet" data-k="sound"><span>Suono fine recupero</span><b style="color:${S.settings.sound ? 'var(--accent)' : 'var(--muted)'}">${S.settings.sound ? 'On' : 'Off'}</b></div>
-      <div class="card row tap" data-act="toggleSet" data-k="watchReminder"><span>Promemoria Apple Watch</span><b style="color:${S.settings.watchReminder ? 'var(--accent)' : 'var(--muted)'}">${S.settings.watchReminder ? 'On' : 'Off'}</b></div>
-      <div class="card small muted">Il suono funziona con l'app aperta e lo schermo acceso (durante l'allenamento lo schermo resta acceso). Con l'interruttore silenzioso attivo l'iPhone potrebbe non suonare.</div>
+      <div class="card row tap" data-act="toggleSet" data-k="watchReminder"><span>Conferma avvio Apple Watch</span><b style="color:${S.settings.watchReminder ? 'var(--accent)' : 'var(--muted)'}">${S.settings.watchReminder ? 'On' : 'Off'}</b></div>
+      <div class="card row tap" data-act="toggleSet" data-k="warmup"><span>Serie di riscaldamento</span><b style="color:${S.settings.warmup !== false ? 'var(--accent)' : 'var(--muted)'}">${S.settings.warmup !== false ? 'On' : 'Off'}</b></div>
+      <div class="card small muted">Riscaldamento automatico: 2 serie leggere (50% × 10, 70% × 6) sul primo esercizio con i pesi, 1 serie (60% × 8) sugli altri. Si cambia per esercizio nella scheda. Non finisce nello storico.</div>
+      <div class="card small muted">A fine recupero: suono e lampo verde a 0, +15 e +30 s; il timer resta visibile con il tempo in più finché tocchi OK o confermi la serie. Il suono funziona con l'app aperta e lo schermo acceso (durante l'allenamento lo schermo resta acceso). Con l'interruttore silenzioso attivo l'iPhone potrebbe non suonare: il lampo si vede comunque.</div>
       <h2>INFO</h2>
       <div class="card small muted">Dati salvati solo su questo telefono${S.settings.persisted ? ' (archiviazione persistente attiva)' : ''}.<br>
       Foto esercizi: free-exercise-db (dichiarata di pubblico dominio). Mappa muscoli: body-highlighter, licenza MIT © 2020 GV79.<br>
       Indicazioni generiche: non sostituiscono il parere di medico o fisioterapista.</div>
-      <div class="tiny muted" id="scrinfo" style="margin:4px 2px">Versione 5</div>`;
+      <div class="tiny muted" id="scrinfo" style="margin:4px 2px">Versione 6</div>`;
   }
 
   // ---------- modali ----------
@@ -435,7 +525,11 @@
     const n = (k, l, ph) => `<label>${l}<input inputmode="decimal" id="it-${k}" value="${esc(L.fmtNum(it[k]))}" placeholder="${ph || ''}"></label>`;
     let f = '';
     if (ex.type === 'peso' || ex.type === 'corpo') f += n('setsMin', 'Serie min') + n('sets', 'Serie') + n('repsMin', 'Ripetizioni min') + n('repsMax', 'Ripetizioni max');
-    if (ex.type === 'peso') f += n('kgMin', 'Kg min') + n('kgMax', 'Kg max') + n('step', 'Gradino (kg)', '2,5');
+    if (ex.type === 'peso') {
+      f += n('kgMin', 'Kg min') + n('kgMax', 'Kg max') + n('step', 'Gradino (kg)', '2,5');
+      const wv = it.warmup == null ? '' : String(it.warmup);
+      f += `<label>Riscaldamento<select id="it-warmup">${[['', 'Automatico'], ['0', 'Nessuno'], ['1', '1 serie'], ['2', '2 serie']].map(([v, l]) => `<option value="${v}" ${v === wv ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+    }
     if (ex.type === 'tempo') f += n('sets', 'Serie') + n('sec', 'Secondi');
     if (ex.type === 'cardio') f += n('min', 'Minuti');
     f += n('rest', 'Recupero (s)', String(S.settings.defaultRest));
@@ -467,25 +561,56 @@
     const ex = exById(src.exId);
     const last = L.lastSetsFor(S.sessions, src.exId);
     const f = setFields(ex.type);
+    const sets = L.prefillSets(src, last);
+    // #7 carico proposto: se va cambiato (su / giù / primo giorno) le serie partono già con quel peso.
+    const next = L.nextLoad(src, last, ex.type);
+    if (next && next.reason !== 'uguale') sets.forEach(s => { s.kg = next.kg; });
     return Object.assign({}, src, {
       tsets: src.sets, // numero di serie previsto (sets diventa l'elenco delle serie)
-      sets: L.prefillSets(src, last),
-      hint: L.progressionHint(src, last, ex.type),
+      sets,
+      next,
+      // #1 riscaldamento: undefined = automatico; 0 se spento nelle impostazioni (salvo scelta nella scheda)
+
+      wuN: ex.type !== 'peso' ? 0 : src.warmup != null ? src.warmup : S.settings.warmup === false ? 0 : undefined,
+      wuDone: [],
       lastText: last.length ? last.map(s => f.map(([k, u]) => L.fmtNum(s[k]) + (u === 'rip' ? '' : ' ' + u)).join('×')).join(', ') : ''
     });
   }
   function startWorkout(tplId) {
     const t = tplById(tplId);
-    S.active = { id: L.uid(), templateId: t.id, name: t.name, start: Date.now(), timerEnd: null, timerTotal: 0, items: t.items.map(workoutItem) };
-    save(); ui.tab = 'oggi'; ui.watchHint = true; keepAwake(true); render(); toTop();
+
+    S.active = { id: L.uid(), templateId: t.id, name: t.name, start: Date.now(), timerEnd: null, timerTotal: 0, items: t.items.map(it => workoutItem(it)) };
+    save(); ui.tab = 'oggi'; keepAwake(true); render(); toTop();
+    if (S.settings.watchReminder) watchModal();
+  }
+  // #2 Apple Watch / Fitness: una PWA non può avviare l'allenamento sul Watch né leggere Salute,
+  // quindi si chiede conferma all'inizio e si ricorda di chiuderlo alla fine.
+  function watchWorkoutName() {
+    const a = S.active;
+    if (a.items.some(it => !it.optional && exById(it.exId).type === 'peso')) return 'Forza tradizionale';
+    const c = a.items.find(it => exById(it.exId).type === 'cardio');
+    return c && c.exId === 'ellittica' ? 'Ellittica' : 'l\'attività al chiuso corrispondente';
+  }
+  function watchModal() {
+    openModal(`<h3>⌚ Avvia l'allenamento sul Watch</h3>
+      <div class="small muted" style="margin-bottom:10px">Sull'Apple Watch apri <b style="color:var(--text)">Allenamento → ${esc(watchWorkoutName())}</b>. Questa app non può avviarlo da sola: senza il Watch, Fitness non registra calorie, battito e anelli.</div>
+      <button class="btn block" data-act="watchOk" data-v="si">Avviato sul Watch</button>
+      <button class="btn ghost block" data-act="watchOk" data-v="no">Oggi senza Watch</button>`);
   }
   function finishWorkout() {
     const a = S.active;
     const items = a.items.map(it => ({ exId: it.exId, sets: it.sets.filter(s => s.done).map(s => { const o = Object.assign({}, s); delete o.done; return o; }) })).filter(it => it.sets.length);
+    const skipped = a.items.filter(it => it.skipped).map(it => it.exId);
     if (!items.length) { if (!confirm('Nessuna serie confermata. Chiudo senza salvare?')) return; }
-    else S.sessions.push({ id: a.id, templateId: a.templateId, name: a.name, start: a.start, end: Date.now(), items });
-    S.active = null; save(); keepAwake(false); ui.timerEndShown = 0; render(); toTop();
-    if (items.length) toast('Allenamento salvato');
+    else {
+      const sess = { id: a.id, templateId: a.templateId, name: a.name, start: a.start, end: Date.now(), items };
+      if (skipped.length) sess.skipped = skipped;
+      S.sessions.push(sess);
+    }
+    const watch = a.watch === 'si';
+    S.active = null; save(); keepAwake(false); render(); toTop();
+    if (items.length && watch) openModal(`<h3>Allenamento salvato ✓</h3><div class="small muted" style="margin-bottom:10px">Ricorda di <b style="color:var(--text)">terminare l'allenamento anche sul Watch</b>, altrimenti continua a contare.</div><button class="btn block" data-act="close">Fatto</button>`);
+    else if (items.length) toast('Allenamento salvato');
   }
 
   // ---------- export / import ----------
@@ -528,11 +653,30 @@
     skipToday: d => skipModal(d.id),
     confirmSkip: d => { S.skips.push({ date: L.dayKey(Date.now()), templateId: d.id }); save(); closeModal(); render(); toast('Settimana riorganizzata'); },
     unskip: () => { const k = L.dayKey(Date.now()); S.skips = S.skips.filter(s => s.date !== k); save(); render(); },
-    hideWatch: () => { ui.watchHint = false; render(); },
+    watchSheet: () => watchModal(),
+    watchOk: d => { if (S.active) { S.active.watch = d.v; save(); } closeModal(); render(); },
+    wuDone: d => { const it = S.active.items[+d.i]; it.wuDone = it.wuDone || []; it.wuDone[+d.k] = !it.wuDone[+d.k]; save(); render(); },
+    setKg: d => {
+      const it = S.active.items[+d.i], kg = +d.kg;
+      it.sets.forEach(s => { if (!s.done) s.kg = kg; });
+      it.nextOff = it.next && kg !== it.next.kg; save(); render();
+    },
+    skipEx: d => {
+      const it = S.active.items[+d.i]; it.skipped = true;
+      save(); render(); toast(exById(it.exId).name + ' saltato');
+    },
+    unskipEx: d => { S.active.items[+d.i].skipped = false; save(); render(); },
+    laterEx: d => {
+      const it = S.active.items[+d.i];
+      S.active.items = L.moveBlock(S.active.items, +d.i, S.active.items.length);
+      save(); render(); toast(exById(it.exId).name + ' spostato in fondo');
+    },
+    progSel: d => { ui.progEx = d.id; render(); toTop(); },
     exinfo: d => { const it = d.i !== undefined && S.active ? S.active.items[+d.i] : null; exInfoModal(d.id, it && it.note); },
     done: d => {
       const it = S.active.items[+d.i], s = it.sets[+d.j];
       s.done = !s.done;
+      if (s.done) S.active.timerOver = null; // confermare la serie chiude l'avviso di fine recupero
       // Il peso confermato passa alle serie successive ancora senza peso.
       if (s.done && s.kg != null) it.sets.forEach((o, k) => { if (k > +d.j && !o.done && o.kg == null) o.kg = s.kg; });
       save(); render();
@@ -553,8 +697,11 @@
     addSet: d => { const it = S.active.items[+d.i]; const l = it.sets[it.sets.length - 1]; it.sets.push(Object.assign({}, l, { done: false })); save(); render(); },
     delSet: d => { const it = S.active.items[+d.i]; if (it.sets.length > 1) it.sets.pop(); save(); render(); },
     rest: d => {
-      const a = S.active; if (!a || !a.timerEnd) return;
-      if (d.d === 'skip') a.timerEnd = null; else { a.timerEnd += +d.d * 1000; a.timerTotal = Math.max(a.timerTotal + +d.d, 1); }
+      const a = S.active; if (!a) return;
+      if (d.d === 'skip' || d.d === 'ok') { stopRest(); return; }
+      if (!a.timerEnd) return;
+      a.timerEnd += +d.d * 1000; a.timerTotal = Math.max(a.timerTotal + +d.d, 1);
+      if (a.timerEnd - Date.now() > 10000) a.pre = false;
       save(); tick();
     },
     finish: () => finishWorkout(),
@@ -595,6 +742,7 @@
         const v = L.parseNum(el.value); if (v === null) delete it[k]; else it[k] = v;
       }
       if (it.repsMin != null || it.repsMax != null) delete it.repsBySet;
+      const wsel = $('#it-warmup'); if (wsel) { if (wsel.value === '') delete it.warmup; else it.warmup = +wsel.value; }
       it.note = $('#it-note').value.trim(); if (!it.note) delete it.note;
       it.ssNext = $('#it-ssNext').checked || undefined; it.optional = $('#it-optional').checked || undefined;
       save(); closeModal(); render();
@@ -605,10 +753,90 @@
     export: () => exportData(),
     import: () => $('#importFile').click(),
     defRest: d => { S.settings.defaultRest = Math.max(15, S.settings.defaultRest + +d.d); save(); render(); },
-    toggleSet: d => { S.settings[d.k] = !S.settings[d.k]; save(); render(); }
+    toggleSet: d => { S.settings[d.k] = S.settings[d.k] === false; save(); render(); }
   };
 
+  // ---------- #4 riordino: tieni premuto la scheda dell'esercizio (o trascina subito da ≡) ----------
+  // Funziona in Schede (salvato) e durante l'allenamento (solo per oggi). Le superserie si spostano insieme.
+  const drag = { timer: null, on: false, el: null, kind: null, from: -1, x0: 0, y0: 0, s0: 0, to: -1, swallow: false };
+  function dragActivate() {
+    if (!drag.el) return;
+    drag.on = true; drag.s0 = $('#app').scrollTop; drag.y = drag.y0; drag.el.classList.add('dragging');
+    if (navigator.vibrate) try { navigator.vibrate(25); } catch (e) { /* niente */ }
+  }
+  function dragClearMarks() { document.querySelectorAll('.drop-before,.drop-after').forEach(c => c.classList.remove('drop-before', 'drop-after')); }
+  function dragEnd(commit) {
+    clearTimeout(drag.timer);
+    if (drag.raf) { cancelAnimationFrame(drag.raf); drag.raf = 0; }
+    if (drag.on) {
+      drag.swallow = true; setTimeout(() => { drag.swallow = false; }, 350);
+      dragClearMarks();
+      if (drag.el) { drag.el.classList.remove('dragging'); drag.el.style.transform = ''; }
+      if (commit && drag.to >= 0) {
+        if (drag.kind === 'w' && S.active) S.active.items = L.moveBlock(S.active.items, drag.from, drag.to);
+        else if (drag.kind === 't' && tplById(ui.tplId)) { const t = tplById(ui.tplId); t.items = L.moveBlock(t.items, drag.from, drag.to); }
+        save(); render();
+      }
+    }
+    drag.on = false; drag.el = null; drag.to = -1;
+  }
+  document.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const card = e.target.closest('#app [data-drag]');
+    if (!card) return;
+    const grip = e.target.closest('.grip');
+    if (!grip && e.target.closest('input,textarea,select,.set,.setbar,.load button')) return;
+    drag.el = card; drag.kind = card.dataset.drag; drag.from = +card.dataset.i; drag.x0 = e.clientX; drag.y0 = e.clientY; drag.to = -1;
+    if (grip) { e.preventDefault(); dragActivate(); } else drag.timer = setTimeout(dragActivate, 400);
+  });
+  document.addEventListener('pointermove', e => {
+    if (!drag.el) return;
+    if (!drag.on) {
+      // si è mosso prima della pressione lunga: è uno scorrimento, non un trascinamento
+      if (Math.abs(e.clientY - drag.y0) > 8 || Math.abs(e.clientX - drag.x0) > 8) { clearTimeout(drag.timer); drag.el = null; }
+      return;
+    }
+    e.preventDefault();
+    drag.y = e.clientY; dragUpdate();
+    if (!drag.raf) drag.raf = requestAnimationFrame(dragAutoScroll);
+  }, { passive: false });
+  // Posizione della scheda trascinata e punto di inserimento.
+  function dragUpdate() {
+    if (!drag.on || !drag.el) return;
+    const app = $('#app'), y = drag.y;
+    drag.el.style.transform = `translateY(${y - drag.y0 + app.scrollTop - drag.s0}px)`;
+    const cards = [...document.querySelectorAll(`#app [data-drag="${drag.kind}"]`)];
+    let to = cards.length;
+    for (const c of cards) {
+      if (c === drag.el) continue;
+      const b = c.getBoundingClientRect();
+      if (y < b.top + b.height / 2) { to = +c.dataset.i; break; }
+    }
+    if (to !== drag.to) {
+      drag.to = to; dragClearMarks();
+      const tgt = cards.find(c => +c.dataset.i === to);
+      if (tgt) tgt.classList.add('drop-before'); else if (cards.length) cards[cards.length - 1].classList.add('drop-after');
+    }
+  }
+  // Col dito fermo vicino al bordo la lista continua a scorrere (più veloce più sei vicino al bordo).
+  function dragAutoScroll() {
+    drag.raf = 0;
+    if (!drag.on) return;
+    const app = $('#app'), r = app.getBoundingClientRect(), y = drag.y, E = 80;
+    let v = 0;
+    if (y < r.top + E) v = -Math.ceil((r.top + E - y) / 5);
+    else if (y > r.bottom - E) v = Math.ceil((y - (r.bottom - E)) / 5);
+    if (v) { const before = app.scrollTop; app.scrollTop += v; if (app.scrollTop !== before) dragUpdate(); }
+    drag.raf = requestAnimationFrame(dragAutoScroll);
+  }
+  document.addEventListener('pointerup', () => dragEnd(true));
+  document.addEventListener('pointercancel', () => dragEnd(false));
+  // durante il trascinamento la pagina non deve scorrere col dito
+  document.addEventListener('touchmove', e => { if (drag.on) e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', e => { if (drag.el) e.preventDefault(); });
+
   document.addEventListener('click', e => {
+    if (drag.swallow) { e.preventDefault(); e.stopPropagation(); drag.swallow = false; return; }
     const el = e.target.closest('[data-act]');
     if (el && A[el.dataset.act]) { e.preventDefault(); A[el.dataset.act](el.dataset, el); return; }
     if (e.target.id === 'modal') closeModal();
