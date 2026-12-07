@@ -157,7 +157,7 @@
     else if (ui.tab === 'altro') html = viewMore();
     app.innerHTML = html;
     renderNav();
-    if (ui.tab === 'altro') $('#scrinfo').textContent = 'Versione 4 · ' + screenInfo();
+    if (ui.tab === 'altro') $('#scrinfo').textContent = 'Versione 5 · ' + screenInfo();
     tick();
   }
 
@@ -254,8 +254,11 @@
         ${it.lastText ? `<div class="small muted">Ultima volta: ${esc(it.lastText)}</div>` : ''}
         ${it.hint ? `<div class="hint">↑ L'ultima volta hai chiuso tutte le serie a ${L.fmtNum(it.hint.from)} kg: puoi salire a ${L.fmtNum(it.hint.to)} kg</div>` : ''}`;
       it.sets.forEach((s, j) => {
-        h += `<div class="set ${flds.length === 1 ? 'one' : ''} ${s.done ? 'done' : ''}"><span class="n">${j + 1}</span>` +
-          flds.map(([f, u]) => `<div class="fld"><input inputmode="decimal" enterkeyhint="done" data-in="${i}.${j}.${f}" value="${esc(L.fmtNum(s[f]))}"><span>${u}</span></div>`).join('') +
+        h += `<div class="set ${flds.length === 1 ? 'one' : ''} ${ex.type === 'peso' ? 'w' : ''} ${s.done ? 'done' : ''}"><span class="n">${j + 1}</span>` +
+          flds.map(([f, u]) => f === 'kg'
+            // peso con − / + di un gradino
+            ? `<div class="fld kgf"><button class="adj" data-act="adj" data-i="${i}" data-j="${j}" data-s="-1" aria-label="meno peso">−</button><input inputmode="decimal" placeholder="kg" enterkeyhint="done" data-in="${i}.${j}.${f}" value="${esc(L.fmtNum(s[f]))}"><button class="adj" data-act="adj" data-i="${i}" data-j="${j}" data-s="1" aria-label="più peso">+</button></div>`
+            : `<div class="fld"><input inputmode="decimal" enterkeyhint="done" data-in="${i}.${j}.${f}" value="${esc(L.fmtNum(s[f]))}"><span>${u}</span></div>`).join('') +
           `<button class="chk" data-act="done" data-i="${i}" data-j="${j}">${s.done ? '✓' : '○'}</button></div>`;
       });
       h += `<div class="setbar"><button class="link small" data-act="addSet" data-i="${i}">+ serie</button>${it.sets.length > 1 ? `<button class="link small muted" style="color:var(--muted)" data-act="delSet" data-i="${i}">− serie</button>` : ''}</div></div>`;
@@ -372,7 +375,7 @@
       <div class="card small muted">Dati salvati solo su questo telefono${S.settings.persisted ? ' (archiviazione persistente attiva)' : ''}.<br>
       Foto esercizi: free-exercise-db (dichiarata di pubblico dominio). Mappa muscoli: body-highlighter, licenza MIT © 2020 GV79.<br>
       Indicazioni generiche: non sostituiscono il parere di medico o fisioterapista.</div>
-      <div class="tiny muted" id="scrinfo" style="margin:4px 2px">Versione 4</div>`;
+      <div class="tiny muted" id="scrinfo" style="margin:4px 2px">Versione 5</div>`;
   }
 
   // ---------- modali ----------
@@ -538,6 +541,14 @@
         if (it.ssNext && next) toast('Superserie: vai con ' + exById(next.exId).name);
         else startRest(it.rest ?? S.settings.defaultRest);
       }
+    },
+    adj: d => {
+      const it = S.active.items[+d.i], s = it.sets[+d.j];
+      const step = it.step || 2.5;
+      if (s.kg == null) s.kg = it.kgMin != null ? it.kgMin : Math.max(0, +d.s * step); // primo tocco: minimo della scheda
+      else s.kg = Math.max(0, Math.round((s.kg + +d.s * step) * 100) / 100);
+      save();
+      const inp = document.querySelector(`[data-in="${d.i}.${d.j}.kg"]`); if (inp) inp.value = L.fmtNum(s.kg);
     },
     addSet: d => { const it = S.active.items[+d.i]; const l = it.sets[it.sets.length - 1]; it.sets.push(Object.assign({}, l, { done: false })); save(); render(); },
     delSet: d => { const it = S.active.items[+d.i]; if (it.sets.length > 1) it.sets.pop(); save(); render(); },

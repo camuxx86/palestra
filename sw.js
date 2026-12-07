@@ -1,5 +1,5 @@
 // Service worker: app disponibile offline. Cambiare VERSION a ogni rilascio.
-const VERSION = 'palestra-v6';
+const VERSION = 'palestra-v7';
 const SHELL = ['./', './index.html', './css/style.css', './js/logic.js', './js/exercises.js', './js/bodymap.js', './js/drawings.js', './js/app.js', './manifest.webmanifest', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png'];
 const IMG_CACHE = 'palestra-foto';
 
