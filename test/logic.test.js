@@ -92,6 +92,23 @@ assert.strictEqual(ids(L.moveBlock(M, 2, 0)), 'bcade'); // c trascina con sé b
 assert.strictEqual(ids(L.moveBlock(M, 3, 2)), 'adbce'); // non si inserisce dentro b+c
 assert.strictEqual(ids(L.moveBlock(M, 0, 1)), 'abcde'); // stessa posizione
 
+// Esercizio completato → in coda (superserie solo quando è finita tutta)
+const Q = [{ id: 'a', sets: [{ done: true }] }, { id: 'b', ssNext: true, sets: [{ done: true }] }, { id: 'c', sets: [{ done: false }] }, { id: 'd', sets: [{ done: false }] }];
+assert.strictEqual(ids(L.queueCompleted(Q, 0)), 'bcda');
+assert.strictEqual(L.queueCompleted(Q, 1), Q); // b finito ma c no: resta
+Q[2].sets[0].done = true;
+assert.strictEqual(ids(L.queueCompleted(Q, 2)), 'adbc'); // b+c insieme in fondo
+assert.strictEqual(ids(L.queueCompleted([{ id: 'x', skipped: true, sets: [] }, { id: 'y', sets: [] }], 0)), 'xy'); // saltato: non si sposta
+
+// Calorie attive stimate: (MET − 1) × kg × ore
+const tp = id => (id === 'ellittica' ? 'cardio' : 'peso');
+const h1 = { start: 0, end: 3600000, items: [{ exId: 'x', sets: [{ kg: 40, reps: 10 }] }] };
+assert.strictEqual(L.estimateKcal(h1, 80, tp), 200); // 2,5 × 80 × 1
+assert.strictEqual(L.estimateKcal(h1, null, tp), null);
+const h2 = { start: 0, end: 3600000, items: [{ exId: 'ellittica', sets: [{ min: 30 }] }] };
+assert.strictEqual(L.estimateKcal(h2, 80, tp), 260); // 4×80×0,5 + 2,5×80×0,5
+assert.strictEqual(L.estimateKcal({ start: 0, end: 5 * 3600000, items: [] }, 80, tp), 500); // tetto 150 min
+
 // File privato della scheda: si importa senza errori.
 const fs = require('fs'), path = require('path');
 const priv = path.join(__dirname, '..', '..', 'palestra-scheda-2026-11.json');

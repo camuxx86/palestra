@@ -110,6 +110,9 @@
   function tick() {
     const el = $('#timer');
     const a = S.active;
+    // calorie stimate dell'allenamento in corso: avanzano col tempo anche senza toccare nulla
+    const wk = document.getElementById('wkcal');
+    if (wk && a) { const v = L.estimateKcal(a, S.settings.bodyKg, id => exById(id).type, Date.now()); if (v != null) wk.textContent = '≈ ' + v + ' kcal'; }
     if (!a || (!a.timerEnd && !a.timerOver)) { el.hidden = true; timerMode = null; return; }
     const now = Date.now();
     if (a.timerEnd && a.timerEnd <= now) { a.timerOver = a.timerEnd; a.timerEnd = null; a.beeps = 0; save(); }
@@ -178,7 +181,7 @@
     else if (ui.tab === 'altro') html = viewMore();
     app.innerHTML = html;
     renderNav();
-    if (ui.tab === 'altro') $('#scrinfo').textContent = 'Versione 6 · ' + screenInfo();
+    if (ui.tab === 'altro') $('#scrinfo').textContent = 'Versione 7 · ' + screenInfo();
     tick();
   }
 
@@ -287,14 +290,29 @@
     return it.repsMax ? `<div class="small muted load" data-load="uguale">Carico: resta a ${kg} kg finché chiudi tutte le serie a ${it.repsMax} rip., poi +${L.fmtNum(n.step)} kg</div>` : '';
   }
 
+  // Chi ha le 2 serie di riscaldamento: il primo esercizio con i pesi nell'ordine attuale,
+  // fissato appena inizi (così non passa a un altro quando il primo, finito, scende in fondo).
+  function warmupFirstIndex(items) {
+    const fixed = items.findIndex(it => it.wu2);
+    if (fixed >= 0) return fixed;
+    return items.findIndex(it => !it.skipped && !it.optional && exById(it.exId).type === 'peso');
+  }
+  function lockWarmupFirst() {
+    const items = S.active.items;
+    if (items.some(it => it.wu2)) return;
+    const k = warmupFirstIndex(items);
+    if (k >= 0) items[k].wu2 = true;
+  }
+
   function viewWorkout() {
     const a = S.active;
     const pr = L.workoutProgress(a.items);
+    const liveKcal = L.estimateKcal(a, S.settings.bodyKg, id => exById(id).type, Date.now());
     const watch = a.watch === 'si' ? '<span class="pill acc">⌚ Watch avviato</span>'
       : S.settings.watchReminder ? '<button class="pill warn" style="border:0" data-act="watchSheet">⌚ Watch?</button>' : '';
     let h = `<div class="row"><span class="muted small">${esc(a.name)} · iniziato ${new Date(a.start).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</span>
       <button class="link" data-act="finish">Termina</button></div>
-      <div class="row" style="margin:2px 2px 6px"><span class="small" id="wprog"><b>${pr.done}</b>/${pr.total} esercizi fatti${pr.skipped ? ' · ' + pr.skipped + ' saltati' : ''}</span>${watch}</div>
+      <div class="row" style="margin:2px 2px 6px"><span class="small" id="wprog"><b>${pr.done}</b>/${pr.total} esercizi fatti${pr.skipped ? ' · ' + pr.skipped + (pr.skipped === 1 ? ' saltato' : ' saltati') : ''}</span><span>${liveKcal != null ? `<span class="pill fire" id="wkcal">≈ ${liveKcal} kcal</span> ` : ''}${watch}</span></div>
       <div class="pbar"><i style="width:${pr.total ? Math.round((pr.done + pr.skipped) / pr.total * 100) : 0}%"></i></div>`;
     const t = tplById(a.templateId);
     if (t && t.note) h += `<div class="small muted" style="margin:4px 2px 10px">${esc(t.note)}</div>`;
@@ -303,7 +321,7 @@
     const ci = a.items.findIndex((it, i) => !it.skipped && !it.optional && !L.groupComplete(a.items, i));
     if (ci >= 0) [cs, ce] = L.groupBounds(a.items, ci);
     // 2 serie di riscaldamento al primo esercizio con i pesi nell'ordine attuale (segue Rimanda e trascinamento)
-    const firstPeso = a.items.findIndex(it => !it.skipped && !it.optional && exById(it.exId).type === 'peso');
+    const firstPeso = warmupFirstIndex(a.items);
     a.items.forEach((it, i) => {
       const ex = exById(it.exId);
       const inSS = it.ssNext || (i > 0 && a.items[i - 1].ssNext);
@@ -331,9 +349,9 @@
       }
       it.sets.forEach((s, j) => {
         h += `<div class="set ${flds.length === 1 ? 'one' : ''} ${ex.type === 'peso' ? 'w' : ''} ${s.done ? 'done' : ''}"><span class="n">${j + 1}</span>` +
-          flds.map(([f, u]) => f === 'kg'
-            // peso con − / + di un gradino
-            ? `<div class="fld kgf"><button class="adj" data-act="adj" data-i="${i}" data-j="${j}" data-s="-1" aria-label="meno peso">−</button><input inputmode="decimal" placeholder="kg" enterkeyhint="done" data-in="${i}.${j}.${f}" value="${esc(L.fmtNum(s[f]))}"><button class="adj" data-act="adj" data-i="${i}" data-j="${j}" data-s="1" aria-label="più peso">+</button></div>`
+          flds.map(([f, u]) => (f === 'kg' || f === 'reps')
+            // peso (un gradino) e ripetizioni (una alla volta) con − / +
+            ? `<div class="fld kgf"><button class="adj" data-act="adj" data-f="${f}" data-i="${i}" data-j="${j}" data-s="-1" aria-label="meno ${f === 'kg' ? 'peso' : 'ripetizioni'}">−</button><input inputmode="${f === 'kg' ? 'decimal' : 'numeric'}" enterkeyhint="done" data-in="${i}.${j}.${f}" value="${esc(L.fmtNum(s[f]))}"><span>${u}</span><button class="adj" data-act="adj" data-f="${f}" data-i="${i}" data-j="${j}" data-s="1" aria-label="più ${f === 'kg' ? 'peso' : 'ripetizioni'}">+</button></div>`
             : `<div class="fld"><input inputmode="decimal" enterkeyhint="done" data-in="${i}.${j}.${f}" value="${esc(L.fmtNum(s[f]))}"><span>${u}</span></div>`).join('') +
           `<button class="chk" data-act="done" data-i="${i}" data-j="${j}">${s.done ? '✓' : '○'}</button></div>`;
       });
@@ -404,13 +422,45 @@
         `<div class="row trow tap" data-act="progSel" data-id="${r.e.id}"><span class="grow">${esc(r.e.name)}</span>${trendBadge(r.e.id, r.e.type)}</div>`).join('') +
         '<div class="tiny muted" style="margin-top:6px">↑ in crescita · → stabile (±2%) · ↓ in calo. Peso: massimale stimato della seduta.</div></div>';
     }
+    h += kcalWeeks();
     h += '<h2>STORICO ALLENAMENTI</h2>';
     for (const s of S.sessions.slice().sort((a, b) => b.start - a.start).slice(0, 60)) {
       const vol = L.sessionVolume(s);
       h += `<div class="card tap row" data-act="openSession" data-id="${s.id}"><div class="grow"><b>${esc(s.name)}</b><div class="small muted">${fmtDate(s.start)} · ${fmtDur(s.end - s.start)}</div></div>
-        <span class="pill">${vol ? L.fmtNum(Math.round(vol / 100) / 10) + ' t' : s.items.length + ' es.'}</span></div>`;
+        <span>${kcalPill(s)}<span class="pill">${vol ? L.fmtNum(Math.round(vol / 100) / 10) + ' t' : s.items.length + ' es.'}</span></span></div>`;
     }
     return h;
+  }
+
+  // ---------- calorie ----------
+  // Valore da mostrare: quello del Watch se inserito, altrimenti la stima salvata a fine seduta
+  // (o calcolata adesso col peso corporeo attuale, per le sedute vecchie).
+  function sessionKcal(s) {
+    if (s.kcalWatch != null) return { v: s.kcalWatch, watch: true };
+    const v = s.kcal != null ? s.kcal : L.estimateKcal(s, S.settings.bodyKg, id => exById(id).type);
+    return v != null ? { v, watch: false } : null;
+  }
+  function kcalPill(s) {
+    const k = sessionKcal(s);
+    return k ? `<span class="pill fire">${k.watch ? '⌚' : '≈'} ${k.v} kcal</span> ` : '';
+  }
+  // Calorie per settimana (lunedì–domenica), ultime 6 settimane.
+  function kcalWeeks() {
+    const mon0 = L.mondayOf(new Date());
+    const weeks = [];
+    for (let w = 5; w >= 0; w--) { const d = new Date(mon0); d.setDate(d.getDate() - 7 * w); weeks.push({ from: d.getTime(), v: 0 }); }
+    let any = false;
+    for (const s of S.sessions) {
+      const k = sessionKcal(s); if (!k) continue;
+      for (let i = weeks.length - 1; i >= 0; i--) {
+        if (s.start >= weeks[i].from) { if (i < weeks.length - 1 || s.start < weeks[i].from + 7 * 864e5) { weeks[i].v += k.v; any = true; } break; }
+      }
+    }
+    if (!any) return '';
+    const max = Math.max(...weeks.map(w => w.v)) || 1;
+    const d = t => new Date(t).getDate() + '/' + (new Date(t).getMonth() + 1);
+    return `<h2>CALORIE (ULTIME 6 SETTIMANE)</h2><div class="card"><div class="row"><span class="small">Questa settimana</span><b class="kcal">${weeks[5].v} kcal</b></div>
+      <div class="kbars">${weeks.map((w, i) => `<div class="${i === 5 ? 'cur' : ''}" style="height:${Math.max(3, Math.round(w.v / max * 100))}%" title="${w.v} kcal"><span>${d(w.from)}</span></div>`).join('')}</div></div>`;
   }
 
   function chart(pts) {
@@ -436,10 +486,22 @@
     if (!s) { ui.sessionId = null; return viewProgress(); }
     let h = `<button class="link" data-act="back">‹ Progressi</button><h1>${esc(s.name)}</h1>
       <div class="small muted" style="margin-bottom:10px">${fmtDate(s.start)} · ${fmtDur(s.end - s.start)}</div>`;
+    const est = s.kcal != null ? s.kcal : L.estimateKcal(s, S.settings.bodyKg, id => exById(id).type);
+    const kg = s.bodyKg || S.settings.bodyKg;
+    if (s.kcalWatch != null) {
+      h += `<div class="card"><div class="row"><div><div class="bigk kcal">⌚ ${s.kcalWatch}</div><div class="small muted">kcal attive dal Watch${est != null ? ' · stima dell\'app ≈ ' + est : ''}</div></div></div>
+        <div class="row" style="justify-content:flex-start;gap:14px"><button class="link small" data-act="kcalWatch">Modifica</button><button class="link small" style="color:var(--muted)" data-act="kcalWatchDel">Togli</button></div></div>`;
+    } else if (est != null) {
+      h += `<div class="card"><div class="bigk kcal">≈ ${est}</div><div class="small muted">kcal attive stimate · ${L.fmtNum(kg)} kg corporei</div>
+        <button class="btn ghost block" data-act="kcalWatch">⌚ Inserisci le calorie del Watch</button>
+        <div class="tiny muted" style="margin-top:6px">Se le inserisci, lo storico mostra quelle del Watch.</div></div>`;
+    } else {
+      h += `<div class="card small muted">Calorie: imposta il peso corporeo in Altro per la stima, oppure <button class="link small" data-act="kcalWatch">inserisci quelle del Watch</button>.</div>`;
+    }
     for (const it of s.items) {
       const ex = exById(it.exId);
       const f = setFields(ex.type);
-      h += `<div class="card"><b>${esc(ex.name)}</b><div class="small muted">${it.sets.map(st => f.map(([k, u]) => L.fmtNum(st[k]) + ' ' + u).join(' × ')).join(' · ')}</div></div>`;
+      h += `<div class="card"><b>${esc(ex.name)}</b><div class="small muted">${it.sets.map(st => f.filter(([k]) => st[k] != null).map(([k, u]) => L.fmtNum(st[k]) + ' ' + u).join(' × ')).join(' · ')}</div></div>`;
     }
     if (s.skipped && s.skipped.length) h += `<div class="card small muted">Saltati: ${s.skipped.map(id => esc(exById(id).name)).join(', ')}</div>`;
     h += '<button class="btn danger block" data-act="delSession">Elimina allenamento</button>';
@@ -456,6 +518,8 @@
       <div class="card small ${old ? '' : 'muted'}" style="${old ? 'color:var(--warn)' : ''}">${lb ? 'Ultimo backup: ' + fmtDate(lb) : 'Nessun backup ancora'}${old && S.sessions.length ? ' · fanne uno' : ''}</div>
       <h2>IMPOSTAZIONI</h2>
       <div class="card row"><span>Recupero predefinito</span><span><button class="btn ghost sm" data-act="defRest" data-d="-15">−</button> <b>${fmtClock(S.settings.defaultRest)}</b> <button class="btn ghost sm" data-act="defRest" data-d="15">+</button></span></div>
+      <div class="card row"><span>Peso corporeo</span><span><button class="btn ghost sm" data-act="bodyKg" data-d="-0.5">−</button> <b class="tap" data-act="bodyKg" data-d="ask">${S.settings.bodyKg ? L.fmtNum(S.settings.bodyKg) + ' kg' : 'imposta'}</b> <button class="btn ghost sm" data-act="bodyKg" data-d="0.5">+</button></span></div>
+      <div class="card small muted">Serve per stimare le calorie attive: (MET − 1) × peso × ore. MET dal 2024 Compendium of Physical Activities: pesi 3,5 · ellittica 5,0 · cyclette 6,8. È una stima: il Watch, che misura il battito, è più preciso.</div>
       <div class="card row tap" data-act="toggleSet" data-k="sound"><span>Suono fine recupero</span><b style="color:${S.settings.sound ? 'var(--accent)' : 'var(--muted)'}">${S.settings.sound ? 'On' : 'Off'}</b></div>
       <div class="card row tap" data-act="toggleSet" data-k="watchReminder"><span>Conferma avvio Apple Watch</span><b style="color:${S.settings.watchReminder ? 'var(--accent)' : 'var(--muted)'}">${S.settings.watchReminder ? 'On' : 'Off'}</b></div>
       <div class="card row tap" data-act="toggleSet" data-k="warmup"><span>Serie di riscaldamento</span><b style="color:${S.settings.warmup !== false ? 'var(--accent)' : 'var(--muted)'}">${S.settings.warmup !== false ? 'On' : 'Off'}</b></div>
@@ -465,7 +529,7 @@
       <div class="card small muted">Dati salvati solo su questo telefono${S.settings.persisted ? ' (archiviazione persistente attiva)' : ''}.<br>
       Foto esercizi: free-exercise-db (dichiarata di pubblico dominio). Mappa muscoli: body-highlighter, licenza MIT © 2020 GV79.<br>
       Indicazioni generiche: non sostituiscono il parere di medico o fisioterapista.</div>
-      <div class="tiny muted" id="scrinfo" style="margin:4px 2px">Versione 6</div>`;
+      <div class="tiny muted" id="scrinfo" style="margin:4px 2px">Versione 7</div>`;
   }
 
   // ---------- modali ----------
@@ -601,16 +665,27 @@
     const a = S.active;
     const items = a.items.map(it => ({ exId: it.exId, sets: it.sets.filter(s => s.done).map(s => { const o = Object.assign({}, s); delete o.done; return o; }) })).filter(it => it.sets.length);
     const skipped = a.items.filter(it => it.skipped).map(it => it.exId);
+    let sess = null;
     if (!items.length) { if (!confirm('Nessuna serie confermata. Chiudo senza salvare?')) return; }
     else {
-      const sess = { id: a.id, templateId: a.templateId, name: a.name, start: a.start, end: Date.now(), items };
+      sess = { id: a.id, templateId: a.templateId, name: a.name, start: a.start, end: Date.now(), items };
       if (skipped.length) sess.skipped = skipped;
+      // stima delle calorie salvata con il peso corporeo di oggi (non cambia se il peso cambia dopo)
+      const kc = L.estimateKcal(sess, S.settings.bodyKg, id => exById(id).type);
+      if (kc != null) { sess.kcal = kc; sess.bodyKg = S.settings.bodyKg; }
       S.sessions.push(sess);
     }
     const watch = a.watch === 'si';
     S.active = null; save(); keepAwake(false); render(); toTop();
-    if (items.length && watch) openModal(`<h3>Allenamento salvato ✓</h3><div class="small muted" style="margin-bottom:10px">Ricorda di <b style="color:var(--text)">terminare l'allenamento anche sul Watch</b>, altrimenti continua a contare.</div><button class="btn block" data-act="close">Fatto</button>`);
-    else if (items.length) toast('Allenamento salvato');
+    if (sess) {
+      const vol = L.sessionVolume(sess);
+      openModal(`<h3>Allenamento salvato ✓</h3>
+        <div class="kpis"><div class="kpi"><b>${fmtDur(sess.end - sess.start)}</b><span>durata</span></div>
+        <div class="kpi"><b class="kcal">${sess.kcal != null ? '≈ ' + sess.kcal : '—'}</b><span>${sess.kcal != null ? 'kcal attive (stima)' : 'kcal: imposta il peso in Altro'}</span></div>
+        <div class="kpi"><b>${vol ? L.fmtNum(Math.round(vol / 100) / 10) + ' t' : sess.items.length + ' es.'}</b><span>${vol ? 'volume' : 'esercizi'}</span></div></div>
+        ${watch ? `<div class="small muted" style="margin-bottom:6px">Ricorda di <b style="color:var(--text)">terminare l'allenamento anche sul Watch</b>, altrimenti continua a contare. Le sue calorie sono più precise: puoi inserirle nel dettaglio della seduta (Progressi).</div>` : ''}
+        <button class="btn block" data-act="close">Fatto</button>`);
+    }
   }
 
   // ---------- export / import ----------
@@ -655,7 +730,7 @@
     unskip: () => { const k = L.dayKey(Date.now()); S.skips = S.skips.filter(s => s.date !== k); save(); render(); },
     watchSheet: () => watchModal(),
     watchOk: d => { if (S.active) { S.active.watch = d.v; save(); } closeModal(); render(); },
-    wuDone: d => { const it = S.active.items[+d.i]; it.wuDone = it.wuDone || []; it.wuDone[+d.k] = !it.wuDone[+d.k]; save(); render(); },
+    wuDone: d => { const it = S.active.items[+d.i]; it.wuDone = it.wuDone || []; it.wuDone[+d.k] = !it.wuDone[+d.k]; if (it.wuDone[+d.k]) lockWarmupFirst(); save(); render(); },
     setKg: d => {
       const it = S.active.items[+d.i], kg = +d.kg;
       it.sets.forEach(s => { if (!s.done) s.kg = kg; });
@@ -672,6 +747,23 @@
       save(); render(); toast(exById(it.exId).name + ' spostato in fondo');
     },
     progSel: d => { ui.progEx = d.id; render(); toTop(); },
+    bodyKg: d => {
+      if (d.d === 'ask' || !S.settings.bodyKg) {
+        const v = L.parseNum(prompt('Peso corporeo (kg)', S.settings.bodyKg ? L.fmtNum(S.settings.bodyKg) : '') || '');
+        if (v == null) return;
+        if (v < 30 || v > 250) { toast('Peso non valido'); return; }
+        S.settings.bodyKg = v;
+      } else S.settings.bodyKg = Math.min(250, Math.max(30, Math.round((S.settings.bodyKg + +d.d) * 10) / 10));
+      save(); render();
+    },
+    kcalWatch: () => {
+      const s = S.sessions.find(x => x.id === ui.sessionId); if (!s) return;
+      const v = L.parseNum(prompt('Calorie attive dal Watch (kcal)', s.kcalWatch != null ? String(s.kcalWatch) : '') || '');
+      if (v == null) return;
+      if (v < 0 || v > 5000) { toast('Valore non valido'); return; }
+      s.kcalWatch = Math.round(v); save(); render();
+    },
+    kcalWatchDel: () => { const s = S.sessions.find(x => x.id === ui.sessionId); if (s) { delete s.kcalWatch; save(); render(); } },
     exinfo: d => { const it = d.i !== undefined && S.active ? S.active.items[+d.i] : null; exInfoModal(d.id, it && it.note); },
     done: d => {
       const it = S.active.items[+d.i], s = it.sets[+d.j];
@@ -679,20 +771,35 @@
       if (s.done) S.active.timerOver = null; // confermare la serie chiude l'avviso di fine recupero
       // Il peso confermato passa alle serie successive ancora senza peso.
       if (s.done && s.kg != null) it.sets.forEach((o, k) => { if (k > +d.j && !o.done && o.kg == null) o.kg = s.kg; });
-      save(); render();
+      if (s.done) lockWarmupFirst();
+      let msg = null;
       if (s.done) {
         const next = S.active.items[+d.i + 1];
-        if (it.ssNext && next) toast('Superserie: vai con ' + exById(next.exId).name);
-        else startRest(it.rest ?? S.settings.defaultRest);
+        if (it.ssNext && next && !L.itemComplete(next)) msg = 'Superserie: vai con ' + exById(next.exId).name;
+        // finito tutto l'esercizio (o la superserie): scende in fondo alla lista
+        const before = S.active.items;
+        S.active.items = L.queueCompleted(before, +d.i);
+        if (S.active.items !== before && S.active.items.some((x, k) => x !== before[k])) msg = exById(it.exId).name + ' completato: spostato in fondo';
+      }
+      save(); render();
+      if (s.done) {
+        if (!(it.ssNext && msg && msg.startsWith('Superserie'))) startRest(it.rest ?? S.settings.defaultRest);
+        if (msg) toast(msg);
       }
     },
     adj: d => {
-      const it = S.active.items[+d.i], s = it.sets[+d.j];
-      const step = it.step || 2.5;
-      if (s.kg == null) s.kg = it.kgMin != null ? it.kgMin : Math.max(0, +d.s * step); // primo tocco: minimo della scheda
-      else s.kg = Math.max(0, Math.round((s.kg + +d.s * step) * 100) / 100);
+      const it = S.active.items[+d.i], s = it.sets[+d.j], f = d.f || 'kg';
+      if (f === 'reps') {
+        // ripetizioni: una alla volta; primo tocco su campo vuoto = massimo (+) o minimo (−) della scheda
+        if (s.reps == null) s.reps = (+d.s > 0 ? (it.repsMax ?? it.repsMin) : (it.repsMin ?? it.repsMax)) ?? (+d.s > 0 ? 1 : 0);
+        else s.reps = Math.max(0, Math.round(s.reps) + +d.s);
+      } else {
+        const step = it.step || 2.5;
+        if (s.kg == null) s.kg = it.kgMin != null ? it.kgMin : Math.max(0, +d.s * step); // primo tocco: minimo della scheda
+        else s.kg = Math.max(0, Math.round((s.kg + +d.s * step) * 100) / 100);
+      }
       save();
-      const inp = document.querySelector(`[data-in="${d.i}.${d.j}.kg"]`); if (inp) inp.value = L.fmtNum(s.kg);
+      const inp = document.querySelector(`[data-in="${d.i}.${d.j}.${f}"]`); if (inp) inp.value = L.fmtNum(s[f]);
     },
     addSet: d => { const it = S.active.items[+d.i]; const l = it.sets[it.sets.length - 1]; it.sets.push(Object.assign({}, l, { done: false })); save(); render(); },
     delSet: d => { const it = S.active.items[+d.i]; if (it.sets.length > 1) it.sets.pop(); save(); render(); },

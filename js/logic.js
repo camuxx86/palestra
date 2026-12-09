@@ -243,6 +243,38 @@
     return rest;
   }
 
+  // Esercizio (o superserie intera) appena completato: va in coda, dopo quelli ancora da fare
+  // e dopo quelli completati prima (resta l'ordine di completamento). I saltati non si spostano.
+  function queueCompleted(items, i) {
+    if (!items[i] || items[i].skipped || !groupComplete(items, i)) return items;
+    return moveBlock(items, i, items.length);
+  }
+
+  // ---- Calorie stimate ----
+  // MET dal 2024 Adult Compendium of Physical Activities: pesi 8-15 rip. = 3,5 (cod. 02054),
+  // ellittica moderata = 5,0 (02048), cyclette generale = 6,8. Camminata su tapis roulant: 3,5 (stima).
+  // Calorie "attive" come l'Apple Watch: si toglie il metabolismo a riposo (1 MET) → (MET − 1) × kg × ore.
+  const MET_PESI = 3.5;
+  const MET_CARDIO = { ellittica: 5.0, cyclette: 6.8, 'cyclette-reclinata': 6.8, 'tapis-roulant-camminata': 3.5 };
+  const MAX_MIN = 150; // oltre: probabilmente l'allenamento non è stato chiuso subito
+  function estimateKcal(session, bodyKg, exType, now) {
+    if (!bodyKg || !session || session.start == null) return null;
+    const totMin = Math.min(MAX_MIN, Math.max(0, ((session.end || now || Date.now()) - session.start) / 60000));
+    let cardioMin = 0, kcal = 0;
+    for (const it of session.items || []) {
+      if (exType(it.exId) !== 'cardio') continue;
+      for (const s of it.sets || []) {
+        if (s.done === false || !s.min) continue;
+        const m = Math.min(s.min, totMin - cardioMin);
+        if (m <= 0) continue;
+        cardioMin += m;
+        kcal += ((MET_CARDIO[it.exId] || 5.0) - 1) * bodyKg * m / 60;
+      }
+    }
+    kcal += (MET_PESI - 1) * bodyKg * (totMin - cardioMin) / 60;
+    return Math.round(kcal);
+  }
+
   // Seduta proposta: quella assegnata al giorno (0=dom..6=sab), altrimenti la prossima in settimana.
   function templateForDay(templates, day) {
     const withDays = (templates || []).filter(t => Array.isArray(t.days) && t.days.length);
@@ -358,6 +390,6 @@
     };
   }
 
-  const L = { SCHEMA_VERSION, uid, parseNum, fmtNum, e1rm, lastSetsFor, setScore, metricLabel, progressSeries, personalRecords, sessionVolume, rangeText, targetText, prefillSets, progressionHint, trend, nextLoad, warmupSets, itemComplete, groupBounds, groupComplete, workoutProgress, moveBlock, templateForDay, dayKey, mondayOf, templateKind, planWeek, emptyData, validateImport, buildExport };
+  const L = { SCHEMA_VERSION, uid, parseNum, fmtNum, e1rm, lastSetsFor, setScore, metricLabel, progressSeries, personalRecords, sessionVolume, rangeText, targetText, prefillSets, progressionHint, trend, nextLoad, warmupSets, itemComplete, groupBounds, groupComplete, workoutProgress, moveBlock, queueCompleted, estimateKcal, templateForDay, dayKey, mondayOf, templateKind, planWeek, emptyData, validateImport, buildExport };
   if (typeof module !== 'undefined' && module.exports) module.exports = L; else root.Logic = L;
 })(this);

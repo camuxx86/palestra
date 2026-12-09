@@ -55,10 +55,12 @@ button{cursor:pointer}
 .ex .name::after{content:"\00a0ⓘ";color:var(--muted);font-weight:400;font-size:14px}
 .set{display:grid;grid-template-columns:24px 1fr 1fr 52px;gap:6px;align-items:center;margin:7px 0}
 .set.one{grid-template-columns:24px 1fr 52px}
-.set.w{grid-template-columns:20px 1.7fr 1fr 48px}
-.fld.kgf{display:grid;grid-template-columns:34px 1fr 34px;background:var(--card2);border-radius:11px;height:48px;align-items:center}
+.set.w{grid-template-columns:16px minmax(0,1.2fr) minmax(0,1fr) 44px;gap:5px}
+.fld.kgf{display:grid;grid-template-columns:30px minmax(0,1fr) 30px;background:var(--card2);border-radius:11px;height:48px;align-items:center}
 .fld.kgf input{background:transparent;padding:0;height:48px;border-radius:0;min-width:0}
 .fld.kgf input:focus{outline:none;background:#262a2f}
+.fld.kgf span{right:auto;left:50%;top:auto;bottom:3px;transform:translateX(-50%);font-size:9px;line-height:1}
+.fld.kgf input{padding-bottom:6px}
 .adj{height:48px;border:0;background:none;color:var(--accent);font-size:24px;font-weight:700;padding:0}
 .adj:active{background:#2c3036;border-radius:11px}
 .set.done .adj{color:var(--muted)}
@@ -177,3 +179,11 @@ select.big{width:100%;background:var(--card2);border:0;border-radius:12px;paddin
 .exhead .name{flex:1;min-width:0}
 .exhead .trend{flex-shrink:0}
 .tags{margin:3px 0 1px}
+/* calorie */
+.pill.fire{color:#ff8a3d}
+.kcal{color:#ff8a3d}
+.bigk{font-size:34px;font-weight:800;letter-spacing:-.5px;line-height:1.1}
+.kbars{display:flex;align-items:flex-end;gap:6px;height:74px;margin:10px 0 16px}
+.kbars div{flex:1;background:#3a2a1c;border-radius:4px 4px 0 0;position:relative}
+.kbars div.cur{background:#ff8a3d}
+.kbars span{position:absolute;bottom:-16px;left:-4px;right:-4px;text-align:center;font-size:10px;color:var(--muted)}
